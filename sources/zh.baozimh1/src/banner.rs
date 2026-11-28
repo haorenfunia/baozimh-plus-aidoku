@@ -294,7 +294,7 @@ fn paeth(left: u8, above: u8, upper_left: u8) -> u8 {
 
 fn average_row(data: &[u8], channels: usize, x: usize, width: usize) -> [u8; 3] {
 	let start = width / 5;
-	let span = width * 3 / 5;
+	let span = (width * 4 / 5) - start;
 	let mut sums = [0usize; 3];
 
 	for index in 0..SIGNATURE_COLS {
@@ -452,4 +452,76 @@ fn scaled_narrow_row(y: usize, height: usize) -> [u8; 3] {
 		result[component] = (start + (end - start) * weight + 0.5) as u8;
 	}
 	result
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use aidoku_test::aidoku_test;
+
+	fn sample_x_positions(width: usize) -> Vec<usize> {
+		let start = width / 5;
+		let span = (width * 4 / 5) - start;
+		(0..SIGNATURE_COLS)
+			.map(|index| start + index * span / SIGNATURE_COLS)
+			.collect()
+	}
+
+	#[aidoku_test]
+	fn sampling_matches_upstream_sixteen_column_layout() {
+		for width in [640, 643, 644, 799, 800] {
+			let start = (width as f64 * 0.2) as usize;
+			let end = (width as f64 * 0.8) as usize;
+			let step = (end - start) as f32 / SIGNATURE_COLS as f32;
+			let expected: Vec<usize> = (0..SIGNATURE_COLS)
+				.map(|index| (start + (index as f32 * step) as usize).min(width - 1))
+				.collect();
+			assert_eq!(sample_x_positions(width), expected, "width {}", width);
+		}
+	}
+
+	#[aidoku_test]
+	fn full_row_matches_generated_samples() {
+		let row: Vec<u8> = (0..800 * 3).map(|index| (index % 251) as u8).collect();
+		let expected = [135, 136, 137];
+		let positions = sample_x_positions(800);
+		let mut sums = [0usize; 3];
+		for x in positions {
+			for component in 0..3 {
+				sums[component] += row[x * 3 + component] as usize;
+			}
+		}
+		let actual = [
+			(sums[0] / SIGNATURE_COLS) as u8,
+			(sums[1] / SIGNATURE_COLS) as u8,
+			(sums[2] / SIGNATURE_COLS) as u8,
+		];
+		assert_eq!(actual, expected);
+		assert_eq!(average_row(&row, 3, 0, 800), expected);
+	}
+
+	#[aidoku_test]
+	fn scaled_narrow_rows_use_bilinear_interpolation() {
+		assert_eq!(
+			scaled_narrow_row(0, NARROW_BANNER_HEIGHT),
+			NARROW_BANNER_SIGNATURE[0]
+		);
+		let height = scaled_height(NARROW_BANNER_HEIGHT, 643);
+		assert_eq!(height, 187);
+		assert_eq!(scaled_narrow_row(0, height), NARROW_BANNER_SIGNATURE[0]);
+		assert_eq!(scaled_height(NARROW_BOTTOM_HEIGHT, 643), 161);
+
+		let bottom = scaled_height(NARROW_BOTTOM_HEIGHT, 643);
+		let full = Signature::ScaledNarrow {
+			height,
+			full_height: height,
+		};
+		let cropped = Signature::ScaledNarrow {
+			height: bottom,
+			full_height: height,
+		};
+		for row in [0, 1, bottom / 2, bottom - 1] {
+			assert_eq!(cropped.row(row), full.row(row));
+		}
+	}
 }
