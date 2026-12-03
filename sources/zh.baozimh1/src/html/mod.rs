@@ -518,7 +518,7 @@ mod tests {
 	#[aidoku_test]
 	fn update_details_supports_og_property_meta_and_html_fallbacks() {
 		let doc = Html::parse(
-			r#"<html><head></head><body>
+			r#"<div>
 				<meta property="og:image" content="https://static-tw.baozimh.com/cover/test.jpg">
 				<meta property="og:novel:book_name" content="測試漫畫">
 				<meta property="og:novel:author" content="作者A, 作者B, 作者A">
@@ -527,7 +527,7 @@ mod tests {
 				<span class="tag">連載中</span>
 				<span class="tag">國漫</span>
 				<span class="tag">奇幻</span>
-			</body></html>"#,
+			</div>"#,
 		)
 		.unwrap();
 		let mut manga = Manga {
@@ -546,14 +546,14 @@ mod tests {
 		assert_eq!(manga.viewer, Viewer::Webtoon);
 
 		let fallback_doc = Html::parse(
-			r#"<html><body><div class="comics-detail">
+			r#"<div class="comics-detail">
 				<amp-img src="https://static-tw.baozimh.com/cover/fallback.jpg?w=285&amp;h=375&amp;q=100"></amp-img>
 				<h1 class="comics-detail__title"> 後備標題 </h1>
 				<div class="comics-detail__author"> 後備作者 </div>
 				<span class="tag">已完結</span>
 				<span class="tag">日本</span>
 				<p class="comics-detail__desc"> 後備簡介 </p>
-			</div></body></html>"#,
+			</div>"#,
 		)
 		.unwrap();
 		let mut fallback_manga = Manga {
