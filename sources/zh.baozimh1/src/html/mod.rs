@@ -126,7 +126,9 @@ impl MangaPage for Document {
 
 		// Extract categories/tags
 		let tags = self
-			.try_select("span.tag")?
+			.select("span.tag")
+			.into_iter()
+			.flatten()
 			.skip(1) // Skip first tag (usually status)
 			.filter_map(|tag| tag.text())
 			.map(|t| t.trim().to_string())
@@ -605,5 +607,29 @@ mod tests {
 		assert_eq!(manga.authors, Some(vec!["舊作者".into()]));
 		assert_eq!(manga.description.as_deref(), Some("舊格式簡介"));
 		assert_eq!(manga.status, MangaStatus::Completed);
+	}
+
+	#[aidoku_test]
+	fn update_details_keeps_title_and_cover_when_tags_are_missing() {
+		let doc = Html::parse(
+			r#"<div class="comics-detail">
+				<meta property="og:image" content="https://static-tw.baozimh.com/cover/notags.jpg">
+				<meta property="og:novel:book_name" content="無標籤漫畫">
+				<h1 class="comics-detail__title">無標籤漫畫</h1>
+			</div>"#,
+		)
+		.unwrap();
+		let mut manga = Manga {
+			key: "no_tags".into(),
+			..Default::default()
+		};
+		doc.update_details(&mut manga).unwrap();
+		assert_eq!(manga.title, "無標籤漫畫");
+		assert_eq!(
+			manga.cover.as_deref(),
+			Some("https://static-tw.baozimh.com/cover/notags.jpg?w=285&h=375&q=100")
+		);
+		assert_eq!(manga.tags, Some(vec![]));
+		assert_eq!(manga.status, MangaStatus::Unknown);
 	}
 }
