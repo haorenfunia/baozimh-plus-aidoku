@@ -47,27 +47,43 @@ pub trait MangaPage {
 
 impl MangaPage for Document {
 	fn update_details(&self, manga: &mut Manga) -> Result<()> {
+		let meta_content = |key: &str| {
+			self.select_first(&format!("meta[property='{key}'], meta[name='{key}']"))
+				.and_then(|meta| meta.attr("content"))
+				.map(|value| value.trim().to_string())
+				.filter(|value| !value.is_empty())
+		};
+
 		// Extract cover from meta tag or resize URL
-		manga.cover = self
-			.select_first("meta[name='og:image']")
-			.and_then(|meta| meta.attr("content"))
-			.or_else(|| {
-				self.select_first("amp-img.comic-cover")
-					.and_then(|img| img.attr("src"))
-			});
+		manga.cover = meta_content("og:image").or_else(|| {
+			self.select_first(
+				"amp-img.comic-cover, .comics-detail amp-img[src], .comics-detail img[src]",
+			)
+			.and_then(|img| img.attr("src"))
+			.map(|value| value.trim().to_string())
+			.filter(|value| !value.is_empty())
+		});
 
 		if let Some(cover) = &mut manga.cover {
 			*cover = covers::url(cover);
 		}
 
-		manga.title = self
-			.select_first("meta[name='og:novel:book_name']")
-			.and_then(|meta| meta.attr("content"))
+		manga.title = meta_content("og:novel:book_name")
+			.or_else(|| {
+				self.select_first("h1.comics-detail__title")
+					.and_then(|h1| h1.text())
+					.map(|value| value.trim().to_string())
+					.filter(|value| !value.is_empty())
+			})
 			.unwrap_or_default();
 
-		let author = self
-			.select_first("meta[name='og:novel:author']")
-			.and_then(|meta| meta.attr("content"))
+		let author = meta_content("og:novel:author")
+			.or_else(|| {
+				self.select_first(".comics-detail__author")
+					.and_then(|el| el.text())
+					.map(|value| value.trim().to_string())
+					.filter(|value| !value.is_empty())
+			})
 			.unwrap_or_default();
 
 		// Deduplicate and join artists
@@ -82,13 +98,19 @@ impl MangaPage for Document {
 		manga.authors = Some(vec![artist_str]);
 
 		// Extract description
-		manga.description = self
-			.select_first("meta[name='og:description']")
-			.and_then(|meta| meta.attr("content"))
+		manga.description = meta_content("og:description")
+			.or_else(|| {
+				self.select_first("p.comics-detail__desc")
+					.and_then(|el| el.text())
+					.map(|value| value.trim().to_string())
+					.filter(|value| !value.is_empty())
+			})
 			.map(|desc| {
 				// Remove prefix if exists
 				if let Some(pos) = desc.find("》全集，") {
 					desc[pos + "》全集，".len()..].trim().to_string()
+				} else if let Some(pos) = desc.find("》全集,") {
+					desc[pos + "》全集,".len()..].trim().to_string()
 				} else {
 					desc
 				}
@@ -99,6 +121,7 @@ impl MangaPage for Document {
 			.try_select("span.tag")?
 			.skip(1) // Skip first tag (usually status)
 			.filter_map(|tag| tag.text())
+			.map(|t| t.trim().to_string())
 			.filter(|t| !t.is_empty())
 			.collect::<Vec<String>>();
 		manga.tags = Some(tags);
@@ -116,9 +139,13 @@ impl MangaPage for Document {
 		};
 
 		// Extract status
-		let status_str = self
-			.select_first("meta[name='og:novel:status']")
-			.and_then(|meta| meta.attr("content"))
+		let status_str = meta_content("og:novel:status")
+			.or_else(|| {
+				self.select_first("span.tag")
+					.and_then(|tag| tag.text())
+					.map(|value| value.trim().to_string())
+					.filter(|value| !value.is_empty())
+			})
 			.unwrap_or_default();
 		manga.status = match status_str.as_str() {
 			"連載中" | "连载中" => MangaStatus::Ongoing,
@@ -206,10 +233,9 @@ pub trait ChapterPage {
 }
 
 fn app_chapter_parts(onclick: &str) -> Option<(String, String, String)> {
-	let re = Regex::new(
-		r"send_app_msg\('call_page',\s*\['chapter',\s*'([^']+)',\s*(\d+),\s*(\d+)\]\)",
-	)
-	.ok()?;
+	let re =
+		Regex::new(r"send_app_msg\('call_page',\s*\['chapter',\s*'([^']+)',\s*(\d+),\s*(\d+)\]\)")
+			.ok()?;
 	let captures = re.captures(onclick)?;
 	Some((
 		captures.get(1)?.as_str().to_string(),
@@ -244,8 +270,7 @@ fn chapter_key(href: &str) -> String {
 }
 
 fn comic_id_from_href(href: &str) -> Option<String> {
-	href
-		.split("comic_id=")
+	href.split("comic_id=")
 		.nth(1)
 		.and_then(|v| v.split('&').next())
 		.filter(|v| !v.is_empty())
@@ -264,7 +289,11 @@ impl ChapterPage for Document {
 		let raw_items: Vec<Element> = if let Some(ref title_el) = full_list_title {
 			title_el
 				.parent()
-				.and_then(|parent| parent.select("div.pure-g[id] a.comics-chapters__item, div.pure-g[id] div.comics-chapters"))
+				.and_then(|parent| {
+					parent.select(
+						"div.pure-g[id] a.comics-chapters__item, div.pure-g[id] div.comics-chapters",
+					)
+				})
 				.into_iter()
 				.flatten()
 				.collect()
@@ -283,7 +312,10 @@ impl ChapterPage for Document {
 			let url = item.attr("href").unwrap_or_default();
 			let onclick = item
 				.attr("onclick")
-				.or_else(|| item.select_first("[onclick]").and_then(|el| el.attr("onclick")))
+				.or_else(|| {
+					item.select_first("[onclick]")
+						.and_then(|el| el.attr("onclick"))
+				})
 				.unwrap_or_default();
 			let (key, chapter_url) = if !url.is_empty() {
 				let key = chapter_key(&url);
@@ -481,5 +513,63 @@ mod tests {
 			manga.cover.as_deref(),
 			Some("https://static-tw.baozimh.com/cover/example.jpg?w=285&h=375&q=100")
 		);
+	}
+
+	#[aidoku_test]
+	fn update_details_supports_og_property_meta_and_html_fallbacks() {
+		let doc = Html::parse(
+			r#"<html><head>
+				<meta property="og:image" content="https://static-tw.baozimh.com/cover/test.jpg">
+				<meta property="og:novel:book_name" content="測試漫畫">
+				<meta property="og:novel:author" content="作者A, 作者B, 作者A">
+				<meta property="og:description" content="《測試漫畫》285話,《測試漫畫》全集,這是簡介內容">
+				<meta property="og:novel:status" content="連載中">
+			</head><body>
+				<span class="tag">連載中</span>
+				<span class="tag">國漫</span>
+				<span class="tag">奇幻</span>
+			</body></html>"#,
+		)
+		.unwrap();
+		let mut manga = Manga {
+			key: "test_key".into(),
+			..Default::default()
+		};
+		doc.update_details(&mut manga).unwrap();
+		assert_eq!(manga.title, "測試漫畫");
+		assert_eq!(
+			manga.cover.as_deref(),
+			Some("https://static-tw.baozimh.com/cover/test.jpg?w=285&h=375&q=100")
+		);
+		assert_eq!(manga.authors, Some(vec!["作者A, 作者B".into()]));
+		assert_eq!(manga.description.as_deref(), Some("這是簡介內容"));
+		assert_eq!(manga.status, MangaStatus::Ongoing);
+		assert_eq!(manga.viewer, Viewer::Webtoon);
+
+		let fallback_doc = Html::parse(
+			r#"<html><body><div class="comics-detail">
+				<amp-img src="https://static-tw.baozimh.com/cover/fallback.jpg?w=285&amp;h=375&amp;q=100"></amp-img>
+				<h1 class="comics-detail__title"> 後備標題 </h1>
+				<div class="comics-detail__author"> 後備作者 </div>
+				<span class="tag">已完結</span>
+				<span class="tag">日本</span>
+				<p class="comics-detail__desc"> 後備簡介 </p>
+			</div></body></html>"#,
+		)
+		.unwrap();
+		let mut fallback_manga = Manga {
+			key: "fallback_key".into(),
+			..Default::default()
+		};
+		fallback_doc.update_details(&mut fallback_manga).unwrap();
+		assert_eq!(fallback_manga.title, "後備標題");
+		assert_eq!(
+			fallback_manga.cover.as_deref(),
+			Some("https://static-tw.baozimh.com/cover/fallback.jpg?w=285&h=375&q=100")
+		);
+		assert_eq!(fallback_manga.authors, Some(vec!["後備作者".into()]));
+		assert_eq!(fallback_manga.description.as_deref(), Some("後備簡介"));
+		assert_eq!(fallback_manga.status, MangaStatus::Completed);
+		assert_eq!(fallback_manga.viewer, Viewer::RightToLeft);
 	}
 }
