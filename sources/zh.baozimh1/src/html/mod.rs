@@ -518,13 +518,12 @@ mod tests {
 	#[aidoku_test]
 	fn update_details_supports_og_property_meta_and_html_fallbacks() {
 		let doc = Html::parse(
-			r#"<html><head>
+			r#"<html><head></head><body>
 				<meta property="og:image" content="https://static-tw.baozimh.com/cover/test.jpg">
 				<meta property="og:novel:book_name" content="測試漫畫">
 				<meta property="og:novel:author" content="作者A, 作者B, 作者A">
 				<meta property="og:description" content="《測試漫畫》285話,《測試漫畫》全集,這是簡介內容">
 				<meta property="og:novel:status" content="連載中">
-			</head><body>
 				<span class="tag">連載中</span>
 				<span class="tag">國漫</span>
 				<span class="tag">奇幻</span>
