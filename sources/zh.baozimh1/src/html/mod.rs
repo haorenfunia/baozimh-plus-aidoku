@@ -479,7 +479,7 @@ mod tests {
 		assert_eq!(manga.title, "测试 & 漫画");
 		assert_eq!(
 			manga.cover.as_deref(),
-			Some("https://static-tw.baozimh.com/cover/example.jpg")
+			Some("https://static-tw.baozimh.com/cover/example.jpg?w=285&h=375&q=100")
 		);
 	}
 }

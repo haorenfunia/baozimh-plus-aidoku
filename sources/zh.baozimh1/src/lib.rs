@@ -217,7 +217,7 @@ mod tests {
 			.unwrap();
 		assert_eq!(
 			cover.url().map(String::as_str),
-			Some("https://static-tw.baozimh.com/cover/example.jpg")
+			Some("https://static-tw.baozimh.com/cover/example.jpg?w=285&h=375&q=100")
 		);
 		let page = source
 			.get_image_request(

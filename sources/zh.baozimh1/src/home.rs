@@ -224,7 +224,7 @@ mod tests {
 		);
 		assert_eq!(
 			manga.cover.as_deref(),
-			Some("https://static-tw.baozimh.com/cover/example.jpg")
+			Some("https://static-tw.baozimh.com/cover/example.jpg?w=285&h=375&q=100")
 		);
 		assert!(manga.authors.is_none());
 		assert_eq!(manga.tags.as_ref().unwrap(), &vec!["热血".to_string()]);
