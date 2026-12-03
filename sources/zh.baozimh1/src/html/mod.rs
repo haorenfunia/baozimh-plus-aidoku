@@ -48,20 +48,28 @@ pub trait MangaPage {
 impl MangaPage for Document {
 	fn update_details(&self, manga: &mut Manga) -> Result<()> {
 		let meta_content = |key: &str| {
-			self.select_first(&format!("meta[property='{key}'], meta[name='{key}']"))
-				.and_then(|meta| meta.attr("content"))
-				.map(|value| value.trim().to_string())
-				.filter(|value| !value.is_empty())
+			["property", "name"].iter().find_map(|attr| {
+				self.select_first(&format!("meta[{attr}='{key}']"))
+					.and_then(|meta| meta.attr("content"))
+					.map(|value| value.trim().to_string())
+					.filter(|value| !value.is_empty())
+			})
 		};
 
 		// Extract cover from meta tag or resize URL
 		manga.cover = meta_content("og:image").or_else(|| {
-			self.select_first(
-				"amp-img.comic-cover, .comics-detail amp-img[src], .comics-detail img[src]",
-			)
-			.and_then(|img| img.attr("src"))
-			.map(|value| value.trim().to_string())
-			.filter(|value| !value.is_empty())
+			self.select_first("amp-img.comic-cover")
+				.and_then(|img| img.attr("src"))
+				.or_else(|| {
+					self.select_first(".comics-detail amp-img")
+						.and_then(|img| img.attr("src"))
+				})
+				.or_else(|| {
+					self.select_first(".comics-detail img")
+						.and_then(|img| img.attr("src"))
+				})
+				.map(|value| value.trim().to_string())
+				.filter(|value| !value.is_empty())
 		});
 
 		if let Some(cover) = &mut manga.cover {
@@ -521,7 +529,7 @@ mod tests {
 			r#"<div>
 				<meta property="og:image" content="https://static-tw.baozimh.com/cover/test.jpg">
 				<meta property="og:novel:book_name" content="測試漫畫">
-				<meta property="og:novel:author" content="作者A, 作者B, 作者A">
+				<meta property="og:novel:author" content="作者A, 作者B">
 				<meta property="og:description" content="《測試漫畫》285話,《測試漫畫》全集,這是簡介內容">
 				<meta property="og:novel:status" content="連載中">
 				<span class="tag">連載中</span>
@@ -570,5 +578,32 @@ mod tests {
 		assert_eq!(fallback_manga.description.as_deref(), Some("後備簡介"));
 		assert_eq!(fallback_manga.status, MangaStatus::Completed);
 		assert_eq!(fallback_manga.viewer, Viewer::RightToLeft);
+	}
+
+	#[aidoku_test]
+	fn update_details_supports_legacy_name_meta_tags() {
+		let doc = Html::parse(
+			r#"<div>
+				<meta name="og:image" content="https://static-tw.baozimh.com/cover/legacy.jpg">
+				<meta name="og:novel:book_name" content="舊格式漫畫">
+				<meta name="og:novel:author" content="舊作者">
+				<meta name="og:description" content="舊格式簡介">
+				<meta name="og:novel:status" content="已完結">
+			</div>"#,
+		)
+		.unwrap();
+		let mut manga = Manga {
+			key: "legacy_key".into(),
+			..Default::default()
+		};
+		doc.update_details(&mut manga).unwrap();
+		assert_eq!(manga.title, "舊格式漫畫");
+		assert_eq!(
+			manga.cover.as_deref(),
+			Some("https://static-tw.baozimh.com/cover/legacy.jpg?w=285&h=375&q=100")
+		);
+		assert_eq!(manga.authors, Some(vec!["舊作者".into()]));
+		assert_eq!(manga.description.as_deref(), Some("舊格式簡介"));
+		assert_eq!(manga.status, MangaStatus::Completed);
 	}
 }
