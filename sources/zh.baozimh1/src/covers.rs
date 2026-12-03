@@ -15,9 +15,15 @@ pub fn url(raw: &str) -> String {
 	} else {
 		format!("{}/{}", crate::BASE_URL, raw)
 	};
-	// The CDN's dynamic thumbnail endpoint can stall; use the cacheable original.
+
 	if is_cover(&url) {
-		url.split(['?', '#']).next().unwrap_or(&url).to_string()
+		let path = url.split(['?', '#']).next().unwrap_or(&url);
+		let path = path
+			.trim_start_matches("https://static-tw.baozimh.com")
+			.trim_start_matches("https://static.baozimh.com");
+		// The original object is a WebP response mislabeled as JPEG. Use the
+		// site's own thumbnail endpoint, which returns a standard JPEG image.
+		format!("https://static-tw.baozimh.com{}?w=285&h=375&q=100", path)
 	} else {
 		url
 	}
@@ -34,14 +40,22 @@ mod tests {
 	use aidoku_test::aidoku_test;
 
 	#[aidoku_test]
-	fn homepage_search_and_old_cached_covers_share_the_original_url() {
-		let original = "https://static-tw.baozimh.com/cover/example.jpg";
+	fn covers_use_the_site_jpeg_thumbnail_for_fast_and_reliable_decoding() {
+		let original = "https://static-tw.baozimh.com/cover/example.jpg?w=285&h=375&q=100";
 		assert_eq!(
 			url("//static-tw.baozimh.com/cover/example.jpg?w=285&h=375&q=100"),
 			original
 		);
 		assert_eq!(url(original), original);
 		assert_eq!(url(&url(original)), original);
+		assert_eq!(
+			url("https://static-tw.baozimh.com/cover/example.jpg"),
+			original
+		);
+		assert_eq!(
+			url("https://static.baozimh.com/cover/example.jpg"),
+			original
+		);
 		assert_eq!(
 			url("/cover/second.jpg"),
 			"https://www.twmanga.com/cover/second.jpg"
